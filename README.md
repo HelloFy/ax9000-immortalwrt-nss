@@ -20,13 +20,18 @@
 
 ---
 
-## 2. 怎么触发云编译？
+## 2. 怎么触发云编译？（双工作流设计）
 
-1. 打开 GitHub 仓库页面顶部的 **Actions** 标签页。
-2. 左侧点击 **Build AX9000 Full-NSS ImmortalWrt** ➔ 右侧点击 **Run workflow**。
-3. 可直接保持默认参数（默认后台 IP `10.31.0.1`、掩码 `255.255.0.0`、主机名 `YueRouter`）：
-   - **首次完整编译**：不勾选 `TEST_CONFIG_ONLY`，直接点绿色的 **Run workflow**（已接入预编译 Rust / Host LLVM / Go 加速，约 60~100 分钟出包，自动发布到仓库右侧 **Releases**）。
-   - **仅测试改配置**：如果自己改了 `Config/AX9000-NSS.txt` 想验证有没有依赖冲突，勾选 `TEST_CONFIG_ONLY` 即可在 5 分钟内跑完配置审计。
+仓库现已配置 **「完整源码编译」+「3 分钟极速重打包」** 双工作流：
+
+### 工作流 A：`Build AX9000 Full-NSS ImmortalWrt`（完整编译 & 更新内核底座）
+- **适用场景**：首次构建、跟进上游最新内核/NSS 驱动更新、或修改底层内核补丁。
+- **耗时**：首次冷启动约 60~90 分钟；后续命中 `ccache` + 工具链缓存约 **20~35 分钟**。
+- **产出**：除了立即可刷的 `.ubi` / `.bin` 固件外，还会自动生成一份打包好所有满血 NSS 内核模块的专属 **`immortalwrt-imagebuilder-*.tar.zst`** 发到 Releases，供工作流 B 极速调用。
+
+### 工作流 B：`Fast Repack AX9000 (3-Min ImageBuilder)`（日常增删插件 / 改预置文件）
+- **适用场景**：**不换内核**，只想日常增减插件（直接改 `Config/AX9000-NSS.txt` 或在运行弹窗 `EXTRA_PACKAGES` 填入如 `tailscale luci-app-samba4 -luci-app-vsftpd`）、更新 `Files/` 下的预置文件或修改默认后台 IP。
+- **耗时**：**仅需 2 ~ 3 分钟**即出新固件并自动发版到 Releases！（注：需等有带 `imagebuilder` 产物的完整编译完成后即可永久复用该底座）。
 
 ---
 

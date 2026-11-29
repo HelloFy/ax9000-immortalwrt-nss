@@ -1,0 +1,177 @@
+name: Fast Repack AX9000 (3-Min ImageBuilder)
+
+on:
+  workflow_dispatch:
+    inputs:
+      RELEASE_TAG:
+        description: '基于哪个 Release 的满血 NSS ImageBuilder（留空默认取最新含 ImageBuilder 的 Release）'
+        required: false
+        default: ''
+        type: string
+      EXTRA_PACKAGES:
+        description: '临时增删包（空格分隔，如 "tailscale luci-app-samba4 -luci-app-vsftpd"）'
+        required: false
+        default: ''
+        type: string
+      LAN_IP:
+        description: '默认后台管理 IP'
+        required: false
+        default: '10.31.0.1'
+        type: string
+      LAN_NETMASK:
+        description: '默认 LAN 子网掩码'
+        required: false
+        default: '255.255.0.0'
+        type: string
+      HOSTNAME:
+        description: '默认路由器主机名'
+        required: false
+        default: 'YueRouter'
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  repack:
+    name: AX9000 3-Min Fast Repack (Full-NSS)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      WRT_IP: ${{ inputs.LAN_IP || '10.31.0.1' }}
+      WRT_NETMASK: ${{ inputs.LAN_NETMASK || '255.255.0.0' }}
+      WRT_NAME: ${{ inputs.HOSTNAME || 'YueRouter' }}
+      TZ: Asia/Shanghai
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install Host Tools for ImageBuilder
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get update -yqq
+          sudo apt-get install -y --no-install-recommends \
+            build-essential device-tree-compiler file gawk getopt git jq \
+            libncurses-dev libssl-dev patch perl python3 python3-setuptools \
+            rsync unzip wget xz-utils zstd
+
+      - name: Download Latest Full-NSS ImageBuilder from Releases
+        run: |
+          mkdir -p /tmp/ib-dl
+          if [ -n "${{ inputs.RELEASE_TAG }}" ]; then
+            TAG="${{ inputs.RELEASE_TAG }}"
+          else
+            TAG=$(gh release list -R "${{ github.repository }}" --limit 20 --json tagName \
+              --jq '.[].tagName' | while IFS= read -r t; do
+                if gh release view "$t" -R "${{ github.repository }}" --json assets --jq '.assets[].name' | grep -q 'imagebuilder'; then
+                  echo "$t"
+                  break
+                fi
+              done)
+          fi
+
+          if [ -z "${TAG:-}" ]; then
+            echo "❌ 当前仓库 Releases 中尚未包含带 ImageBuilder 的构建产物！" >&2
+            echo "请先运行一次完整的「Build AX9000 Full-NSS ImmortalWrt」生成满血 NSS ImageBuilder 底座，之后即可每次 3 分钟极速重打包。" >&2
+            exit 1
+          fi
+
+          echo "Using base Full-NSS ImageBuilder from release: $TAG"
+          echo "BASE_TAG=$TAG" >> "$GITHUB_ENV"
+          gh release download "$TAG" -R "${{ github.repository }}" -p "*imagebuilder*" -D /tmp/ib-dl
+
+          mkdir -p /tmp/ib
+          tar -I zstd -xf /tmp/ib-dl/*imagebuilder*.tar.zst --strip-components=1 -C /tmp/ib
+
+      - name: Prepare Custom Files, Online Userspace Feeds & Package List
+        run: |
+          cd /tmp/ib
+
+          # 1. 允许在优先使用本地满血 NSS/kmod 包的同时，从官方源拉取新增的纯应用层 .apk 包
+          sed -i 's/^CONFIG_IB_STANDALONE=y/# CONFIG_IB_STANDALONE is not set/' .config
+          sed -i 's/^CONFIG_SIGNATURE_CHECK=y/# CONFIG_SIGNATURE_CHECK is not set/' .config
+
+          cat > repositories <<'EOF'
+          https://downloads.immortalwrt.org/snapshots/packages/aarch64_cortex-a53/base/packages.adb
+          https://downloads.immortalwrt.org/snapshots/packages/aarch64_cortex-a53/luci/packages.adb
+          https://downloads.immortalwrt.org/snapshots/packages/aarch64_cortex-a53/packages/packages.adb
+          https://downloads.immortalwrt.org/snapshots/packages/aarch64_cortex-a53/routing/packages.adb
+          https://downloads.immortalwrt.org/snapshots/packages/aarch64_cortex-a53/telephony/packages.adb
+          EOF
+
+          # 如需临时加入第三方预编译 .apk/.ipk，只需放到仓库 Packages/ 目录下即可自动合入
+          if [ -d "$GITHUB_WORKSPACE/Packages" ]; then
+            find "$GITHUB_WORKSPACE/Packages" -type f \( -name "*.apk" -o -name "*.ipk" \) -exec cp -f {} ./packages/ \;
+          fi
+
+          # 2. 注入 Files/ 覆盖目录（含解锁 CN 160MHz 的 QCN9074 board-2.bin 等）与默认 LAN 配置
+          mkdir -p ./custom_files/etc/uci-defaults
+          if [ -d "$GITHUB_WORKSPACE/Files" ]; then
+            cp -rf "$GITHUB_WORKSPACE/Files/." ./custom_files/
+          fi
+
+          cat > ./custom_files/etc/uci-defaults/95-ax9000-lan-defaults <<EOF
+          uci -q batch <<UCIEOF
+          set network.lan.ipaddr='${WRT_IP}'
+          set network.lan.netmask='${WRT_NETMASK}'
+          set system.@system[0].hostname='${WRT_NAME}'
+          commit network
+          commit system
+          UCIEOF
+          exit 0
+          EOF
+          chmod +x ./custom_files/etc/uci-defaults/95-ax9000-lan-defaults
+
+          # 3. 从 Config/AX9000-NSS.txt 自动解析所有真实软件包名（排除编译期子选项如 dnsmasq_full_nftset）
+          PKG_ADD=$(sed -n 's/^CONFIG_PACKAGE_\([^=]*\)=y$/\1/p' "$GITHUB_WORKSPACE/Config/AX9000-NSS.txt" | grep -v '^dnsmasq_full_' | tr '\n' ' ')
+          PKG_DEL=$(sed -n 's/^# CONFIG_PACKAGE_\([^ ]*\) is not set$/-\1/p; s/^CONFIG_PACKAGE_\([^=]*\)=n$/-\1/p' "$GITHUB_WORKSPACE/Config/AX9000-NSS.txt" | tr '\n' ' ')
+
+          FINAL_PKGS="$PKG_ADD $PKG_DEL ${{ inputs.EXTRA_PACKAGES }}"
+          echo "FINAL_PKGS=$FINAL_PKGS" >> "$GITHUB_ENV"
+          echo "Resolved packages: $FINAL_PKGS"
+
+      - name: Build Firmware Image (3-Min Fast Repack)
+        id: build
+        run: |
+          cd /tmp/ib
+          WRT_DATE=$(TZ=Asia/Shanghai date +"%Y.%m.%d-%H%M")
+          echo "WRT_DATE=$WRT_DATE" >> "$GITHUB_ENV"
+
+          make image \
+            PROFILE="xiaomi_ax9000-stock" \
+            PACKAGES="$FINAL_PKGS" \
+            FILES="./custom_files"
+
+          mkdir -p "$GITHUB_WORKSPACE/upload"
+          find ./bin/targets/qualcommax/ipq807x/ -maxdepth 1 -type f \
+            \( -name "*ax9000*" -o -name "sha256sums" \) \
+            -exec cp -f {} "$GITHUB_WORKSPACE/upload/" \;
+          ls -lh "$GITHUB_WORKSPACE/upload/"
+
+      - name: Upload Repacked Firmware Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AX9000-FastRepack-${{ env.WRT_DATE }}
+          path: ./upload/
+          retention-days: 14
+
+      - name: Publish Repacked Firmware Release
+        if: steps.build.outcome == 'success'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ax9000-repack-${{ env.WRT_DATE }}
+          name: Xiaomi AX9000 Full-NSS Fast Repack (${{ env.WRT_DATE }})
+          files: ./upload/*
+          body: |
+            ### 小米 AX9000 满血双核 NSS 极速重打包固件（基于 `${{ env.BASE_TAG }}` 内核底座）
+
+            - **重打包时间**：`${{ env.WRT_DATE }}`
+            - **默认后台地址**：`http://${{ env.WRT_IP }}`（子网掩码 `${{ env.WRT_NETMASK }}`，主机名 `${{ env.WRT_NAME }}`）
+            - **已自动内置**：CN 区 160MHz 解锁版 `QCN9074 board-2.bin` 及 `Config/AX9000-NSS.txt` 全部插件
+
+            #### 刷机文件选择
+            - **不死 U-Boot Web 刷入**：`*-xiaomi_ax9000-stock-squashfs-factory.ubi`
+            - **系统内 LuCI / SSH 升级**：`*-xiaomi_ax9000-stock-squashfs-sysupgrade.bin`

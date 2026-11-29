@@ -10,10 +10,12 @@ CONFIG_TARGET_qualcommax_ipq807x_DEVICE_xiaomi_ax9000-stock=y
 # CONFIG_TARGET_qualcommax_ipq807x_DEVICE_xiaomi_ax9000 is not set
 CONFIG_TARGET_ROOTFS_INITRAMFS=y
 
-# 编译加速选项
+# 编译加速与专属满血 NSS ImageBuilder 产出（供后续 3 分钟极速重打包）
 CONFIG_DEVEL=y
 CONFIG_CCACHE=y
 CONFIG_FEED_video=n
+CONFIG_IB=y
+CONFIG_IB_STANDALONE=y
 
 # 2. 高通双核 NSS 12.5/13.1 满血硬件加速全家桶
 # 2.1 双核 NSS 固件与底层数据面 / 交换机驱动（源码已硬编码锁定 QSDK NSS 12.5/13.1 双核 Retail 固件）
@@ -147,6 +149,7 @@ CONFIG_PACKAGE_kmod-fs-ntfs3=y
 CONFIG_PACKAGE_kmod-mtd-rw=y
 CONFIG_PACKAGE_nand-utils=y
 CONFIG_PACKAGE_bash=y
+CONFIG_PACKAGE_zsh=y
 CONFIG_PACKAGE_curl=y
 CONFIG_PACKAGE_ca-bundle=y
 CONFIG_PACKAGE_htop=y

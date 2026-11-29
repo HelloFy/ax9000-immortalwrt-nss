@@ -207,9 +207,9 @@ jobs:
             echo "WRT_KVER=$KVER" >> "$GITHUB_ENV"
             echo "WRT_LUCI_LIST=$LUCI_LIST" >> "$GITHUB_ENV"
 
-            # 拷贝所有编译好的 AX9000 固件镜像、校验和与清单
+            # 拷贝所有编译好的 AX9000 固件镜像、专属 NSS ImageBuilder、校验和与清单
             find ./bin/targets/qualcommax/ipq807x/ -maxdepth 1 -type f \
-              \( -name "*ax9000*" -o -name "sha256sums" \) \
+              \( -name "*ax9000*" -o -name "*imagebuilder*" -o -name "sha256sums" \) \
               -exec cp -f {} "$GITHUB_WORKSPACE/upload/" \;
 
             # 打包同批次 vermagic 完全匹配的内核模块与软件包仓库（方便日后离线补装任意 kmod）
