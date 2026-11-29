@@ -27,11 +27,18 @@ if [ -f "$WIFI_UC" ]; then
 	sed -i "s/country='.*'/country='CN'/g" "$WIFI_UC" || true
 fi
 
-# 6. 注入预置根目录覆盖文件（包含解锁 CN 区 160MHz + 0ms DFS 的 QCN9074 board-2.bin）
+# 6. 注入预置根目录覆盖文件（包含解锁 CN 区 160MHz 的 QCN9074 board-2.bin 与最新 arm64 Mihomo Meta 内核）
+mkdir -p ./files/etc/openclash/core
 if [ -d "$GITHUB_WORKSPACE/Files" ]; then
-	mkdir -p ./files
 	cp -rf "$GITHUB_WORKSPACE/Files/." ./files/
 fi
+echo "Pre-downloading OpenClash arm64 Meta (mihomo) core..."
+curl -fSL --connect-timeout 30 --retry 3 \
+	"https://raw.githubusercontent.com/vernesong/OpenClash/core/master/meta/clash-linux-arm64.tar.gz" \
+	-o /tmp/clash_meta.tar.gz
+tar -xzf /tmp/clash_meta.tar.gz -C /tmp clash
+install -m 0755 /tmp/clash ./files/etc/openclash/core/clash_meta
+rm -f /tmp/clash_meta.tar.gz /tmp/clash
 
 # 7. 写入核心编译配置
 cat "$GITHUB_WORKSPACE/Config/AX9000-NSS.txt" >> ./.config

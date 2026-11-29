@@ -183,7 +183,7 @@ jobs:
           make -j"$(nproc)" || make -j1 V=s
 
       - name: Save Toolchain & CCache
-        if: ${{ !inputs.TEST_CONFIG_ONLY && steps.compile.outcome == 'success' }}
+        if: ${{ always() && !inputs.TEST_CONFIG_ONLY && steps.compile.outcome != 'skipped' }}
         uses: actions/cache/save@v4
         with:
           key: ${{ env.WRT_CACHE_KEY }}

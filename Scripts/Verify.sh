@@ -30,8 +30,12 @@ REQUIRED_SYMBOLS=(
 	"CONFIG_PACKAGE_sqm-scripts-nss=y"
 	"CONFIG_PACKAGE_kmod-hwmon-emc2305=y"
 	"CONFIG_PACKAGE_luci-app-openclash=y"
-	"CONFIG_LUCI_APP_OPENCLASH_INCLUDE_CORE=y"
 )
+
+if [ ! -x "$GITHUB_WORKSPACE/wrt/files/etc/openclash/core/clash_meta" ]; then
+	echo "❌ MISSING PREBUILT FILE: files/etc/openclash/core/clash_meta" >&2
+	exit 1
+fi
 
 MISSING=0
 for SYM in "${REQUIRED_SYMBOLS[@]}"; do
