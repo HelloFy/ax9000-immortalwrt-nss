@@ -1,0 +1,9 @@
+.DS_Store
+wrt/
+upload/
+build-reports/
+backups/
+*.bin
+*.ubi
+*.itb
+*.tar.zst
