@@ -4,6 +4,7 @@ upload/
 build-reports/
 backups/
 *.bin
+!Files/**
 *.ubi
 *.itb
 *.tar.zst

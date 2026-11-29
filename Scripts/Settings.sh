@@ -27,7 +27,13 @@ if [ -f "$WIFI_UC" ]; then
 	sed -i "s/country='.*'/country='CN'/g" "$WIFI_UC" || true
 fi
 
-# 6. 写入核心编译配置
+# 6. 注入预置根目录覆盖文件（包含解锁 CN 区 160MHz + 0ms DFS 的 QCN9074 board-2.bin）
+if [ -d "$GITHUB_WORKSPACE/Files" ]; then
+	mkdir -p ./files
+	cp -rf "$GITHUB_WORKSPACE/Files/." ./files/
+fi
+
+# 7. 写入核心编译配置
 cat "$GITHUB_WORKSPACE/Config/AX9000-NSS.txt" >> ./.config
 
 # 7. 追加 GitHub Actions 页面临时传入的附加包配置（如有）
