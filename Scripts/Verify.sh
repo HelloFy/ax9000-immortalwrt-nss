@@ -11,7 +11,6 @@ REQUIRED_SYMBOLS=(
 	"CONFIG_TARGET_qualcommax=y"
 	"CONFIG_TARGET_qualcommax_ipq807x=y"
 	"CONFIG_TARGET_qualcommax_ipq807x_DEVICE_xiaomi_ax9000-stock=y"
-	"CONFIG_NSS_FIRMWARE_VERSION_12_5=y"
 	"CONFIG_ATH11K_NSS_SUPPORT=y"
 	"CONFIG_PACKAGE_nss-firmware=y"
 	"CONFIG_PACKAGE_nss-eip-firmware=y"

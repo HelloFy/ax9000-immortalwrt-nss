@@ -13,12 +13,10 @@ CONFIG_TARGET_ROOTFS_INITRAMFS=y
 # 编译加速选项
 CONFIG_DEVEL=y
 CONFIG_CCACHE=y
+CONFIG_FEED_video=n
 
 # 2. 高通双核 NSS 12.5/13.1 满血硬件加速全家桶
-# 2.1 双核 NSS 固件与底层数据面 / 交换机驱动
-CONFIG_NSS_FIRMWARE_VERSION_12_5=y
-# CONFIG_NSS_FIRMWARE_VERSION_11_4 is not set
-# CONFIG_NSS_FIRMWARE_VERSION_12_2 is not set
+# 2.1 双核 NSS 固件与底层数据面 / 交换机驱动（源码已硬编码锁定 QSDK NSS 12.5/13.1 双核 Retail 固件）
 CONFIG_PACKAGE_nss-firmware=y
 CONFIG_PACKAGE_nss-eip-firmware=y
 CONFIG_PACKAGE_kmod-qca-nss-dp=y
