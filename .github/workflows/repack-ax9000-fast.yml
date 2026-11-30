@@ -107,11 +107,25 @@ jobs:
             find "$GITHUB_WORKSPACE/Packages" -type f \( -name "*.apk" -o -name "*.ipk" \) -exec cp -f {} ./packages/ \;
           fi
 
-          # 2. 注入 Files/ 覆盖目录（含解锁 CN 160MHz 的 QCN9074 board-2.bin 等）与默认 LAN 配置
-          mkdir -p ./custom_files/etc/uci-defaults
+          # 2. 注入 Files/ 覆盖目录（含 160MHz BDF、5 网口硬件灯与顶灯服务、无线兼容脚本、最新 clash_meta 及 smartdns_ui.so）
+          mkdir -p ./custom_files/etc/uci-defaults ./custom_files/etc/openclash/core ./custom_files/usr/lib/smartdns ./custom_files/usr/share/smartdns
           if [ -d "$GITHUB_WORKSPACE/Files" ]; then
             cp -rf "$GITHUB_WORKSPACE/Files/." ./custom_files/
+            chmod +x ./custom_files/usr/sbin/* ./custom_files/etc/init.d/* ./custom_files/etc/uci-defaults/* 2>/dev/null || true
           fi
+
+          curl -fSL --connect-timeout 30 --retry 3 \
+            "https://raw.githubusercontent.com/vernesong/OpenClash/core/master/meta/clash-linux-arm64.tar.gz" -o /tmp/clash_meta.tar.gz
+          tar -xzf /tmp/clash_meta.tar.gz -C /tmp clash
+          install -m 0755 /tmp/clash ./custom_files/etc/openclash/core/clash_meta
+
+          SDNS_URL=$(curl -sL "https://api.github.com/repos/pymumu/smartdns/releases/latest" | \
+            jq -r '.assets[] | select(.name | test("aarch64-linux-all\\.tar\\.gz$")) | .browser_download_url' | head -n 1)
+          curl -fSL --connect-timeout 30 --retry 3 "$SDNS_URL" -o /tmp/sdns-all.tar.gz
+          mkdir -p /tmp/sdns-extract
+          tar -xzf /tmp/sdns-all.tar.gz -C /tmp/sdns-extract
+          install -m 0755 /tmp/sdns-extract/smartdns/usr/local/lib/smartdns/smartdns_ui.so ./custom_files/usr/lib/smartdns/smartdns_ui.so
+          cp -rf /tmp/sdns-extract/smartdns/usr/share/smartdns/wwwroot ./custom_files/usr/share/smartdns/wwwroot
 
           cat > ./custom_files/etc/uci-defaults/95-ax9000-lan-defaults <<EOF
           uci -q batch <<UCIEOF

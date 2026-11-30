@@ -36,6 +36,10 @@ if [ ! -x "$GITHUB_WORKSPACE/wrt/files/etc/openclash/core/clash_meta" ]; then
 	echo "❌ MISSING PREBUILT FILE: files/etc/openclash/core/clash_meta" >&2
 	exit 1
 fi
+if [ ! -x "$GITHUB_WORKSPACE/wrt/files/usr/lib/smartdns/smartdns_ui.so" ] || [ ! -f "$GITHUB_WORKSPACE/wrt/files/usr/share/smartdns/wwwroot/index.html" ]; then
+	echo "❌ MISSING PREBUILT FILE: files/usr/lib/smartdns/smartdns_ui.so or wwwroot" >&2
+	exit 1
+fi
 
 MISSING=0
 for SYM in "${REQUIRED_SYMBOLS[@]}"; do
