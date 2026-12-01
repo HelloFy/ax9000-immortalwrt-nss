@@ -19,6 +19,9 @@ while :; do
 	if [ -d /sys/class/net/pppoe-wan ] && [ "$(cat /sys/class/net/pppoe-wan/operstate 2>/dev/null)" != "down" ]; then
 		echo 1 > "/sys/class/leds/blue:_1/brightness"
 		echo 0 > "/sys/class/leds/yellow:_1/brightness"
+	elif [ ! -d /sys/class/net/pppoe-wan ] && [ "$(cat /sys/class/net/wan/operstate 2>/dev/null)" = "up" ]; then
+		echo 1 > "/sys/class/leds/blue:_1/brightness"
+		echo 0 > "/sys/class/leds/yellow:_1/brightness"
 	else
 		echo 0 > "/sys/class/leds/blue:_1/brightness"
 		echo 1 > "/sys/class/leds/yellow:_1/brightness"

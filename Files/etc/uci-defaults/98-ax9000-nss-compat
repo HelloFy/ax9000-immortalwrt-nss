@@ -1,10 +1,11 @@
 #!/bin/sh
-# 1. Migrate legacy 5.15 wireless DT paths (soc/ -> soc@0/, .pci/ -> .pcie/) and drop duplicate OWRT radios
+# 1. Migrate legacy 5.15 wireless DT paths (soc/ -> soc@0/, .pci/ -> .pcie/) and drop duplicate default radios
 if [ -f /etc/config/wireless ] && [ -d /sys/devices/platform/soc@0 ]; then
 	sed -i "s|'soc/|'soc@0/|g; s|'platform/soc/|'platform/soc@0/|g; s|\.pci/|.pcie/|g" /etc/config/wireless
-	if uci show wireless 2>/dev/null | grep -q "ssid='crazy"; then
+	if uci -q get wireless.radio0 >/dev/null && uci -q get wireless.radio4 >/dev/null; then
 		for i in 4 5 6 7; do
-			if [ "$(uci -q get wireless.default_radio$i.ssid)" = "OWRT" ]; then
+			ssid_val="$(uci -q get wireless.default_radio$i.ssid)"
+			if [ "$ssid_val" = "OWRT" ] || [ "$ssid_val" = "ImmortalWrt" ] || [ "$ssid_val" = "OpenWrt" ]; then
 				uci -q delete wireless.radio$i
 				uci -q delete wireless.default_radio$i
 			fi
@@ -20,14 +21,8 @@ if [ "$(uci -q get firewall.@defaults[0].flow_offloading)" = "1" ] || [ "$(uci -
 	uci commit firewall
 fi
 
-# 3. Preserve SSL certs, SmartDNS rules/db/UI, custom LEDs, and 160MHz BDF across sysupgrades
+# 3. Preserve custom LEDs and unlocked 160MHz BDF across sysupgrades
 for p in \
-	/etc/cert/ \
-	/etc/smartdns/conf.d/ \
-	/etc/smartdns/domain-set/ \
-	/etc/smartdns/smartdns.db \
-	/usr/lib/smartdns/ \
-	/usr/share/smartdns/ \
 	/usr/sbin/ax9000-leds \
 	/etc/init.d/ax9000-leds \
 	/lib/firmware/ath11k/QCN9074/hw1.0/board-2.bin

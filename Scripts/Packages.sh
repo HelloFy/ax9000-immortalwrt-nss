@@ -39,13 +39,7 @@ UPDATE_PACKAGE() {
 # 1. NSS 硬件流控脚本 (nss.qos / nss-zk.qos)
 UPDATE_PACKAGE "sqm-scripts-nss" "qosmio/sqm-scripts-nss" "main"
 
-# 2. Argon 主题 (适配 ImmortalWrt 25.12 / LuCI JS)
-UPDATE_PACKAGE "argon" "sbwml/luci-theme-argon" "openwrt-25.12"
-
-# 3. OpenClash (提取 luci-app-openclash，编译时将通过 CONFIG_LUCI_APP_OPENCLASH_INCLUDE_CORE 自动内置 arm64 Mihomo 内核)
-UPDATE_PACKAGE "luci-app-openclash" "vernesong/OpenClash" "dev" "pkg"
-
-# 4. 打入 AX9000 专属补丁
+# 2. 打入 AX9000 专属补丁（不死 U-Boot initramfs 产物修复 + ath11k NSS 跨频漫游防断流修复）
 echo "=== Applying AX9000 target & ath11k NSS roaming patches ==="
 for p in "$GITHUB_WORKSPACE"/Patches/target/*.patch; do
 	[ -f "$p" ] || continue
@@ -55,20 +49,14 @@ done
 mkdir -p ./package/kernel/mac80211/patches/nss/ath11k
 cp -f "$GITHUB_WORKSPACE"/Patches/mac80211/nss/ath11k/*.patch ./package/kernel/mac80211/patches/nss/ath11k/
 
-# 5. 修复 GnuTLS 自动探测宿主机 TPM2 导致缺库报错
+# 3. 修复 GnuTLS 自动探测宿主机 TPM2 导致缺库报错
 GNUTLS_FILE="./feeds/packages/libs/gnutls/Makefile"
 if [ -f "$GNUTLS_FILE" ] && ! grep -q -- '--without-tpm2' "$GNUTLS_FILE"; then
 	sed -i '/package.mk/a CONFIGURE_ARGS += --without-tpm2' "$GNUTLS_FILE"
 	echo "Applied GnuTLS --without-tpm2 fix"
 fi
 
-# 6. 美化 Argon 默认配置
-ARGON_CFG="./package/luci-theme-argon/luci-app-argon-config/root/etc/config/argon"
-if [ -f "$ARGON_CFG" ]; then
-	sed -i "s/primary '.*'/primary '#31a1a1'/g; s/'0.2'/'0.5'/g; s/'600'/'normal'/g" "$ARGON_CFG"
-fi
-
-# 7. 若当前源码缺少 core libffi（2026-10 迁移过渡期保护），自动回填
+# 4. 若当前源码缺少 core libffi（迁移过渡期保护），自动回填
 if [ ! -e ./package/libs/libffi ] && [ ! -e ./feeds/packages/libs/libffi ]; then
 	echo "Backfilling package/libs/libffi from immortalwrt..."
 	git init -q /tmp/libffi-src

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# 编译前强制审计：确保分区布局正确（-stock SMEM 大分区）且满血 NSS 全模块全部生效
+# 编译前强制审计：确保分区布局正确（-stock SMEM 大分区）、满血 NSS 全模块生效、且 AX9000 硬件修复文件齐全
 set -euo pipefail
 
 CONFIG_FILE="${1:-$GITHUB_WORKSPACE/wrt/.config}"
 
-echo "=== Auditing resolved .config for AX9000 (SMEM U-Boot layout) & Full NSS ==="
+echo "=== Auditing resolved .config for AX9000 (SMEM U-Boot layout) & Full NSS Pure ==="
 
 REQUIRED_SYMBOLS=(
 	"CONFIG_TARGET_qualcommax=y"
@@ -29,17 +29,23 @@ REQUIRED_SYMBOLS=(
 	"CONFIG_PACKAGE_kmod-qca-mcs=y"
 	"CONFIG_PACKAGE_sqm-scripts-nss=y"
 	"CONFIG_PACKAGE_kmod-hwmon-emc2305=y"
-	"CONFIG_PACKAGE_luci-app-openclash=y"
+	"CONFIG_PACKAGE_luci=y"
 )
 
-if [ ! -x "$GITHUB_WORKSPACE/wrt/files/etc/openclash/core/clash_meta" ]; then
-	echo "❌ MISSING PREBUILT FILE: files/etc/openclash/core/clash_meta" >&2
-	exit 1
-fi
-if [ ! -x "$GITHUB_WORKSPACE/wrt/files/usr/lib/smartdns/smartdns_ui.so" ] || [ ! -f "$GITHUB_WORKSPACE/wrt/files/usr/share/smartdns/wwwroot/index.html" ]; then
-	echo "❌ MISSING PREBUILT FILE: files/usr/lib/smartdns/smartdns_ui.so or wwwroot" >&2
-	exit 1
-fi
+REQUIRED_FILES=(
+	"$GITHUB_WORKSPACE/wrt/files/lib/firmware/ath11k/QCN9074/hw1.0/board-2.bin"
+	"$GITHUB_WORKSPACE/wrt/files/usr/sbin/ax9000-leds"
+	"$GITHUB_WORKSPACE/wrt/files/etc/init.d/ax9000-leds"
+	"$GITHUB_WORKSPACE/wrt/files/etc/uci-defaults/96-ax9000-leds-setup"
+	"$GITHUB_WORKSPACE/wrt/files/etc/uci-defaults/98-ax9000-nss-compat"
+)
+
+for F in "${REQUIRED_FILES[@]}"; do
+	if [ ! -f "$F" ]; then
+		echo "❌ MISSING AX9000 FIX FILE: $F" >&2
+		exit 1
+	fi
+done
 
 MISSING=0
 for SYM in "${REQUIRED_SYMBOLS[@]}"; do
@@ -61,4 +67,4 @@ if [ "$MISSING" -ne 0 ]; then
 	exit 1
 fi
 
-echo "=== Audit PASSED: All Full-NSS & AX9000 custom U-Boot layout symbols verified! ==="
+echo "=== Audit PASSED: All Full-NSS, AX9000 bugfixes & custom U-Boot layout symbols verified! ==="

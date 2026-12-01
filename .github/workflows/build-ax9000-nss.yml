@@ -1,22 +1,22 @@
-name: Build AX9000 Full-NSS ImmortalWrt
+name: Build AX9000 Full-NSS Pure ImmortalWrt
 
 on:
   workflow_dispatch:
     inputs:
       LAN_IP:
-        description: '默认后台管理 IP'
+        description: '默认后台管理 IP（ImmortalWrt 原生默认 192.168.1.1）'
         required: false
-        default: '10.31.0.1'
+        default: '192.168.1.1'
         type: string
       LAN_NETMASK:
         description: '默认 LAN 子网掩码'
         required: false
-        default: '255.255.0.0'
+        default: '255.255.255.0'
         type: string
       HOSTNAME:
         description: '默认路由器主机名'
         required: false
-        default: 'YueRouter'
+        default: 'ImmortalWrt'
         type: string
       EXTRA_PACKAGES:
         description: '临时追加配置（如 CONFIG_PACKAGE_luci-app-xxx=y，多行可用 \n 分隔）'
@@ -24,13 +24,10 @@ on:
         default: ''
         type: string
       TEST_CONFIG_ONLY:
-        description: '仅校验源码补丁与满血 NSS 配置（5 分钟快速预检，不跑完整编译）'
+        description: '仅校验源码补丁与满血 NSS 纯净配置（5 分钟快速预检，不跑完整编译）'
         required: false
         default: false
         type: boolean
-  # 如需每周一定时自动云编译，取消下方两行注释即可：
-  # schedule:
-  #   - cron: '0 21 * * 0'
 
 permissions:
   contents: write
@@ -42,16 +39,16 @@ concurrency:
 
 jobs:
   build:
-    name: AX9000 Full-NSS (Custom U-Boot 232M)
+    name: AX9000 Full-NSS Pure (Custom U-Boot 232M)
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       WRT_REPO: https://github.com/VIKINGYFY/immortalwrt.git
       WRT_BRANCH: main
-      WRT_IP: ${{ inputs.LAN_IP || '10.31.0.1' }}
-      WRT_NETMASK: ${{ inputs.LAN_NETMASK || '255.255.0.0' }}
-      WRT_NAME: ${{ inputs.HOSTNAME || 'YueRouter' }}
+      WRT_IP: ${{ inputs.LAN_IP || '192.168.1.1' }}
+      WRT_NETMASK: ${{ inputs.LAN_NETMASK || '255.255.255.0' }}
+      WRT_NAME: ${{ inputs.HOSTNAME || 'ImmortalWrt' }}
       WRT_EXTRA_PACKAGES: ${{ inputs.EXTRA_PACKAGES || '' }}
       WRT_TEST: ${{ inputs.TEST_CONFIG_ONLY || false }}
       TZ: Asia/Shanghai
@@ -94,7 +91,7 @@ jobs:
 
           WRT_HASH=$(git rev-parse --short=10 HEAD)
           WRT_DATE=$(TZ=Asia/Shanghai date +"%Y.%m.%d-%H%M")
-          WRT_CACHE_PREFIX="ax9000-full-nss-main"
+          WRT_CACHE_PREFIX="ax9000-full-nss-pure"
           WRT_CACHE_KEY="${WRT_CACHE_PREFIX}-${WRT_HASH}-${{ github.run_id }}"
 
           {
@@ -125,6 +122,7 @@ jobs:
           key: ${{ env.WRT_CACHE_KEY }}
           restore-keys: |
             ${{ env.WRT_CACHE_PREFIX }}-
+            ax9000-full-nss-main-
           path: |
             ./wrt/.ccache
             ./wrt/staging_dir/host*
@@ -155,7 +153,7 @@ jobs:
           cd ./wrt/
           "$GITHUB_WORKSPACE/.github/scripts/prepare-i2c-tools.sh"
 
-      - name: Generate & Audit Full-NSS Configuration
+      - name: Generate & Audit Full-NSS Pure Configuration
         run: |
           "$GITHUB_WORKSPACE/Scripts/Settings.sh"
           cd ./wrt/
@@ -175,7 +173,7 @@ jobs:
           cd ./wrt/
           make download -j"$(nproc)" || make download -j1 V=s
 
-      - name: Compile AX9000 Full-NSS Firmware
+      - name: Compile AX9000 Full-NSS Pure Firmware
         id: compile
         if: ${{ !inputs.TEST_CONFIG_ONLY }}
         run: |
@@ -197,7 +195,7 @@ jobs:
         run: |
           mkdir -p "$GITHUB_WORKSPACE/upload"
           if [ -f ./wrt/.config ]; then
-            cp -f ./wrt/.config "$GITHUB_WORKSPACE/upload/Config-AX9000-Full-NSS-${WRT_DATE}.txt"
+            cp -f ./wrt/.config "$GITHUB_WORKSPACE/upload/Config-AX9000-Full-NSS-Pure-${WRT_DATE}.txt"
           fi
 
           if [ "${{ inputs.TEST_CONFIG_ONLY || false }}" != "true" ] && [ "${{ steps.compile.outcome }}" = "success" ]; then
@@ -207,13 +205,19 @@ jobs:
             echo "WRT_KVER=$KVER" >> "$GITHUB_ENV"
             echo "WRT_LUCI_LIST=$LUCI_LIST" >> "$GITHUB_ENV"
 
-            # 拷贝所有编译好的 AX9000 固件镜像、专属 NSS ImageBuilder、校验和与清单
+            # 拷贝所有编译好的 AX9000 纯净版固件镜像、校验和与清单
             find ./bin/targets/qualcommax/ipq807x/ -maxdepth 1 -type f \
-              \( -name "*ax9000*" -o -name "*imagebuilder*" -o -name "sha256sums" \) \
+              \( -name "*ax9000*" -o -name "sha256sums" \) \
               -exec cp -f {} "$GITHUB_WORKSPACE/upload/" \;
 
-            # 打包同批次 vermagic 完全匹配的内核模块与软件包仓库（方便日后离线补装任意 kmod）
-            tar -I 'zstd -T0 -3' -cf "$GITHUB_WORKSPACE/upload/ax9000-matching-packages-${WRT_DATE}.tar.zst" \
+            # 独立命名纯净版 ImageBuilder（避免与 main 分支极速重打包的 *imagebuilder* 匹配规则冲突）
+            for ib in ./bin/targets/qualcommax/ipq807x/*imagebuilder*.tar.zst; do
+              [ -f "$ib" ] || continue
+              cp -f "$ib" "$GITHUB_WORKSPACE/upload/ax9000-pure-ib-${WRT_DATE}.tar.zst"
+            done
+
+            # 打包同批次 vermagic 完全匹配的内核模块与软件包仓库
+            tar -I 'zstd -T0 -3' -cf "$GITHUB_WORKSPACE/upload/ax9000-pure-matching-packages-${WRT_DATE}.tar.zst" \
               -C ./bin packages targets/qualcommax/ipq807x/packages
           fi
 
@@ -223,7 +227,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: AX9000-Full-NSS-${{ env.WRT_DATE }}
+          name: AX9000-Full-NSS-Pure-${{ env.WRT_DATE }}
           path: ./upload/
           retention-days: 14
 
@@ -231,22 +235,24 @@ jobs:
         if: ${{ !inputs.TEST_CONFIG_ONLY && steps.compile.outcome == 'success' }}
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ax9000-nss-${{ env.WRT_DATE }}
-          name: Xiaomi AX9000 Full-NSS ImmortalWrt (${{ env.WRT_DATE }})
+          tag_name: ax9000-nss-pure-${{ env.WRT_DATE }}
+          name: Xiaomi AX9000 Full-NSS Pure ImmortalWrt (${{ env.WRT_DATE }})
           files: ./upload/*
           body: |
-            ### 小米 AX9000 满血双核 NSS 固件（适配不死 U-Boot 232MB 大分区）
+            ### 小米 AX9000 满血双核 NSS 默认纯净版固件（适配不死 U-Boot 232MB 大分区）
 
+            - **分支版本**：`pure`（ImmortalWrt 默认纯净版，无第三方个人插件）
             - **源码基线**：`VIKINGYFY/immortalwrt` (`main` @ `${{ env.WRT_HASH }}`)
             - **Linux 内核**：`${{ env.WRT_KVER }}`
             - **硬件加速**：Qualcomm Dual-Core NSS 12.5/13.1 全开（ECM 路由/NAT + `ath11k` Wi-Fi 无线卸载 + PPPoE/VLAN/网桥 + EIP-197 加密 + NSS SQM 硬件流控）
-            - **默认后台地址**：`http://${{ env.WRT_IP }}`（子网掩码 `${{ env.WRT_NETMASK }}`，主机名 `${{ env.WRT_NAME }}`，默认无密码）
+            - **已合入硬件修复**：`ath11k` NSS 跨频漫游防断流补丁、CN 区解锁 160MHz `QCN9074 board-2.bin`、`emc2305` 风扇 PWM 温控、后置 5 网口 PHY 硬件灯 + 顶灯服务、`.pcie` 无线路径自动迁移及 NSS 软加速冲突保护
+            - **默认后台地址**：`http://${{ env.WRT_IP }}`（子网掩码 `${{ env.WRT_NETMASK }}`，主机名 `${{ env.WRT_NAME }}`，默认主题 Bootstrap，无密码）
 
             #### 刷机文件选择（认准 `-stock` 后缀，自动读取 `0:mibib` 232MB 大分区）
-            1. **通过不死 U-Boot Web 恢复后台刷入（跨大版本升级首选）**：
+            1. **通过不死 U-Boot Web 恢复后台刷入**：
                下载 `*-xiaomi_ax9000-stock-squashfs-factory.ubi`
             2. **在当前系统 LuCI / SSH `sysupgrade` 升级**：
                下载 `*-xiaomi_ax9000-stock-squashfs-sysupgrade.bin`
 
-            #### 已集成 LuCI 插件
+            #### 已集成 LuCI 组件
             `${{ env.WRT_LUCI_LIST }}`
