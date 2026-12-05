@@ -54,9 +54,9 @@ jobs:
         run: |
           sudo apt-get update -yqq
           sudo apt-get install -y --no-install-recommends \
-            build-essential device-tree-compiler file gawk getopt git jq \
+            build-essential device-tree-compiler file gawk git jq \
             libncurses-dev libssl-dev patch perl python3 python3-setuptools \
-            rsync unzip wget xz-utils zstd
+            rsync unzip util-linux wget xz-utils zstd
 
       - name: Download Latest Pure Full-NSS ImageBuilder from Releases
         run: |
@@ -90,16 +90,17 @@ jobs:
         run: |
           cd /tmp/ib
 
-          sed -i 's/^CONFIG_IB_STANDALONE=y/# CONFIG_IB_STANDALONE is not set/' .config
           sed -i 's/^CONFIG_SIGNATURE_CHECK=y/# CONFIG_SIGNATURE_CHECK is not set/' .config
-
-          cat > repositories <<'EOF'
+          if [ -n "${{ inputs.EXTRA_PACKAGES }}" ]; then
+            sed -i 's/^CONFIG_IB_STANDALONE=y/# CONFIG_IB_STANDALONE is not set/' .config
+            cat >> repositories <<'EOF'
           https://downloads.immortalwrt.org/snapshots/packages/aarch64_cortex-a53/base/packages.adb
           https://downloads.immortalwrt.org/snapshots/packages/aarch64_cortex-a53/luci/packages.adb
           https://downloads.immortalwrt.org/snapshots/packages/aarch64_cortex-a53/packages/packages.adb
           https://downloads.immortalwrt.org/snapshots/packages/aarch64_cortex-a53/routing/packages.adb
           https://downloads.immortalwrt.org/snapshots/packages/aarch64_cortex-a53/telephony/packages.adb
           EOF
+          fi
 
           if [ -d "$GITHUB_WORKSPACE/Packages" ]; then
             find "$GITHUB_WORKSPACE/Packages" -type f \( -name "*.apk" -o -name "*.ipk" \) -exec cp -f {} ./packages/ \;
@@ -158,6 +159,10 @@ jobs:
           find ./bin/targets/qualcommax/ipq807x/ -maxdepth 1 -type f \
             \( -name "*ax9000*" -o -name "sha256sums" \) \
             -exec cp -f {} "$GITHUB_WORKSPACE/upload/" \;
+          if [ -d "$GITHUB_WORKSPACE/Packages/luci-app-ax9000-leds" ]; then
+            tar -czf "$GITHUB_WORKSPACE/upload/luci-app-ax9000-leds-standalone.tar.gz" \
+              -C "$GITHUB_WORKSPACE/Packages" luci-app-ax9000-leds
+          fi
           ls -lh "$GITHUB_WORKSPACE/upload/"
 
       - name: Upload Repacked Firmware Artifact
@@ -179,7 +184,8 @@ jobs:
 
             - **重打包时间**：`${{ env.WRT_DATE }}`
             - **默认后台地址**：`http://${{ env.WRT_IP }}`（子网掩码 `${{ env.WRT_NETMASK }}`，主机名 `${{ env.WRT_NAME }}`）
-            - **硬件修复保留**：CN 区 160MHz 解锁版 `QCN9074 board-2.bin`、5 网口硬件灯与顶灯服务、`.pcie` 无线路径迁移与 NSS 软加速冲突保护
+            - **已自动内置**：`luci-app-ax9000-leds` 全机身灯光控制中心（自定义轮播色序/混色 + 后置 5 网口 PHY 硬闪 + 温度/风扇只读看板）、CN 区 160MHz 解锁版 `QCN9074 board-2.bin`、`.pcie` 无线路径迁移与 NSS 软加速冲突保护
+            - **独立灯光插件包**：`luci-app-ax9000-leds-standalone.tar.gz`（其他 AX9000 OpenWrt/ImmortalWrt 固件可解压后执行 `sh luci-app-ax9000-leds/install.sh` 免刷机一键安装）
 
             #### 刷机文件选择
             - **不死 U-Boot Web 刷入**：`*-xiaomi_ax9000-stock-squashfs-factory.ubi`
