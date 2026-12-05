@@ -39,6 +39,17 @@ UPDATE_PACKAGE() {
 # 1. NSS 硬件流控脚本 (nss.qos / nss-zk.qos)
 UPDATE_PACKAGE "sqm-scripts-nss" "qosmio/sqm-scripts-nss" "main"
 
+# 1.1 AX9000 原生灯光控制与只读硬件状态 LuCI 插件
+if [ -d "$GITHUB_WORKSPACE/Packages/luci-app-ax9000-leds" ]; then
+	echo "=== Installing local package: luci-app-ax9000-leds ==="
+	rm -rf ./package/luci-app-ax9000-leds
+	cp -rf "$GITHUB_WORKSPACE/Packages/luci-app-ax9000-leds" ./package/luci-app-ax9000-leds
+	chmod +x ./package/luci-app-ax9000-leds/root/etc/init.d/* \
+		./package/luci-app-ax9000-leds/root/etc/uci-defaults/* \
+		./package/luci-app-ax9000-leds/root/usr/sbin/* \
+		./package/luci-app-ax9000-leds/root/usr/libexec/rpcd/* 2>/dev/null || true
+fi
+
 # 2. 打入 AX9000 专属补丁（不死 U-Boot initramfs 产物修复 + ath11k NSS 跨频漫游防断流修复）
 echo "=== Applying AX9000 target & ath11k NSS roaming patches ==="
 for p in "$GITHUB_WORKSPACE"/Patches/target/*.patch; do

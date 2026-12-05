@@ -1,0 +1,204 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Read-only ubus rpcd backend for luci-app-ax9000-leds
+# Strictly read-only telemetry: never writes to hwmon / emc2305 fan PWM!
+
+. /usr/share/libubox/jshn.sh
+
+find_led() {
+	local target="$1" fallback="$2" d
+	for d in /sys/class/leds/*; do
+		if grep -qx "OF_NAME=${target}" "$d/uevent" 2>/dev/null; then
+			echo "$d"
+			return 0
+		fi
+	done
+	[ -d "/sys/class/leds/${fallback}" ] && echo "/sys/class/leds/${fallback}"
+}
+
+read_led_val() {
+	local d
+	d=$(find_led "$1" "$2")
+	if [ -n "$d" ] && [ -r "$d/brightness" ]; then
+		cat "$d/brightness" 2>/dev/null || echo 0
+	else
+		echo 0
+	fi
+}
+
+add_port_status() {
+	local key="$1" label="$2" ifname="$3" led_dir="$4"
+	local state="down" speed=0 trig="none" offloaded=0 tx=0 rx=0 link_any=0 led_mode="off"
+
+	if [ -r "/sys/class/net/${ifname}/operstate" ]; then
+		state=$(cat "/sys/class/net/${ifname}/operstate" 2>/dev/null || echo "down")
+	fi
+	if [ "$state" = "up" ] && [ -r "/sys/class/net/${ifname}/speed" ]; then
+		speed=$(cat "/sys/class/net/${ifname}/speed" 2>/dev/null || echo 0)
+		case "$speed" in ''|*[!0-9]*) speed=0 ;; esac
+	fi
+
+	if [ -d "$led_dir" ]; then
+		trig=$(sed -ne 's/^.*\[\(.*\)\].*$/\1/p' "$led_dir/trigger" 2>/dev/null)
+		[ -z "$trig" ] && trig="none"
+		[ -r "$led_dir/offloaded" ] && offloaded=$(cat "$led_dir/offloaded" 2>/dev/null || echo 0)
+		if [ "$trig" = "netdev" ]; then
+			[ "$(cat "$led_dir/tx" 2>/dev/null)" = "1" ] && tx=1
+			[ "$(cat "$led_dir/rx" 2>/dev/null)" = "1" ] && rx=1
+			if [ "$(cat "$led_dir/link_1000" 2>/dev/null)" = "1" ] || [ "$(cat "$led_dir/link" 2>/dev/null)" = "1" ]; then
+				link_any=1
+			fi
+			if [ "$link_any" -eq 1 ] && [ "$tx" -eq 1 ]; then
+				led_mode="link_txrx"
+			elif [ "$link_any" -eq 1 ]; then
+				led_mode="link_only"
+			elif [ "$tx" -eq 1 ] || [ "$rx" -eq 1 ]; then
+				led_mode="txrx_only"
+			else
+				led_mode="off"
+			fi
+		elif [ "$trig" = "default-on" ]; then
+			led_mode="on"
+		else
+			if [ "$(cat "$led_dir/brightness" 2>/dev/null)" = "1" ]; then
+				led_mode="on"
+			else
+				led_mode="off"
+			fi
+		fi
+	fi
+
+	json_add_object "$key"
+		json_add_string "label" "$label"
+		json_add_string "ifname" "$ifname"
+		json_add_boolean "up" "$([ "$state" = "up" ] && echo 1 || echo 0)"
+		json_add_int "speed" "$speed"
+		json_add_string "led_mode" "$led_mode"
+		json_add_boolean "offloaded" "${offloaded:-0}"
+	json_close_object
+}
+
+case "$1" in
+"list")
+	json_init
+	json_add_object "status"
+	json_close_object
+	json_dump
+	json_cleanup
+	;;
+"call")
+	case "$2" in
+	"status")
+		running=0
+		pgrep -f "/usr/sbin/ax9000-leds" >/dev/null 2>&1 && running=1
+
+		r=$(read_led_val "top-red" "red:")
+		g=$(read_led_val "top-green" "green:")
+		b=$(read_led_val "top-blue" "blue:_2")
+		net_b=$(read_led_val "network-blue" "blue:_1")
+		net_y=$(read_led_val "network-yellow" "yellow:_1")
+		sys_b=$(read_led_val "system-blue" "blue:")
+		sys_y=$(read_led_val "system-yellow" "yellow:")
+
+		cpu_m=0; nss_m=0; wifi_m=0; max_m=0
+		fan_rpm=0; fan_pwm=0; fan_present=0
+		for h in /sys/class/hwmon/hwmon*; do
+			[ -r "$h/name" ] || continue
+			name=$(cat "$h/name" 2>/dev/null)
+			if [ "$name" = "emc2305" ] || [ "$name" = "emc2301" ]; then
+				fan_present=1
+				[ -r "$h/fan1_input" ] && fan_rpm=$(cat "$h/fan1_input" 2>/dev/null || echo 0)
+				[ -r "$h/pwm1" ] && fan_pwm=$(cat "$h/pwm1" 2>/dev/null || echo 0)
+				continue
+			fi
+			[ -r "$h/temp1_input" ] || continue
+			val=$(cat "$h/temp1_input" 2>/dev/null)
+			case "$val" in ''|*[!0-9]*) continue ;; esac
+			[ "$val" -gt "$max_m" ] && max_m="$val"
+			case "$name" in
+				cpu*_thermal|cluster_thermal)
+					[ "$val" -gt "$cpu_m" ] && cpu_m="$val"
+					;;
+				nss*_thermal)
+					[ "$val" -gt "$nss_m" ] && nss_m="$val"
+					;;
+				ath11k_hwmon|wcss_phy*_thermal|ath10k_hwmon)
+					[ "$val" -gt "$wifi_m" ] && wifi_m="$val"
+					;;
+			esac
+		done
+
+		kernel_thermal=0
+		if grep -qxE "emc2305_fan|emc2301_fan" /sys/class/thermal/cooling_device*/type 2>/dev/null; then
+			kernel_thermal=1
+		fi
+
+		case "$fan_rpm" in ''|*[!0-9]*) fan_rpm=0 ;; esac
+		case "$fan_pwm" in ''|*[!0-9]*) fan_pwm=0 ;; esac
+		fan_pct=$(( (fan_pwm * 100 + 127) / 255 ))
+
+		wan_active=""
+		wan_up=0
+		if [ -d /sys/class/net/pppoe-wan ]; then
+			wan_active="pppoe-wan"
+			[ "$(cat /sys/class/net/pppoe-wan/operstate 2>/dev/null)" != "down" ] && wan_up=1
+		elif [ -d /sys/class/net/wan ]; then
+			wan_active="wan"
+			[ "$(cat /sys/class/net/wan/operstate 2>/dev/null)" = "up" ] && wan_up=1
+		fi
+
+		json_init
+		json_add_boolean "running" "$running"
+		json_add_string "wan_active" "$wan_active"
+		json_add_boolean "wan_up" "$wan_up"
+
+		json_add_object "leds"
+			json_add_int "top_r" "${r:-0}"
+			json_add_int "top_g" "${g:-0}"
+			json_add_int "top_b" "${b:-0}"
+			json_add_int "net_b" "${net_b:-0}"
+			json_add_int "net_y" "${net_y:-0}"
+			json_add_int "sys_b" "${sys_b:-0}"
+			json_add_int "sys_y" "${sys_y:-0}"
+		json_close_object
+
+		json_add_object "ports"
+			add_port_status "wan"  "2.5G WAN" "wan"  "/sys/class/leds/90000.mdio-1:18:green:wan"
+			add_port_status "lan1" "LAN1"     "lan1" "/sys/class/leds/90000.mdio-1:03:green:lan"
+			add_port_status "lan2" "LAN2"     "lan2" "/sys/class/leds/90000.mdio-1:02:green:lan"
+			add_port_status "lan3" "LAN3"     "lan3" "/sys/class/leds/90000.mdio-1:01:green:lan"
+			add_port_status "lan4" "LAN4"     "lan4" "/sys/class/leds/90000.mdio-1:00:green:lan"
+		json_close_object
+
+		json_add_object "temps"
+			json_add_int "cpu_m" "$cpu_m"
+			json_add_int "nss_m" "$nss_m"
+			json_add_int "wifi_m" "$wifi_m"
+			json_add_int "max_m" "$max_m"
+		json_close_object
+
+		json_add_object "fan"
+			json_add_boolean "present" "$fan_present"
+			json_add_int "rpm" "$fan_rpm"
+			json_add_int "pwm" "$fan_pwm"
+			json_add_int "pct" "$fan_pct"
+			json_add_boolean "kernel_thermal" "$kernel_thermal"
+		json_close_object
+
+		json_add_array "interfaces"
+		for netdev in /sys/class/net/*; do
+			[ -d "$netdev" ] || continue
+			ifname="${netdev##*/}"
+			case "$ifname" in
+				lo|miireg|erspan*|gre*|ip6*|sit*|tunl*|teql*|ifb*|phy*-ap*|wlan*) continue ;;
+			esac
+			json_add_string "" "$ifname"
+		done
+		json_close_array
+
+		json_dump
+		json_cleanup
+		;;
+	esac
+	;;
+esac

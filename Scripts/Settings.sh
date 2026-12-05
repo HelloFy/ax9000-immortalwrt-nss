@@ -30,12 +30,17 @@ if [ -f "$WIFI_UC" ]; then
 	sed -i "s/country='.*'/country='CN'/g" "$WIFI_UC" || true
 fi
 
-# 5. 注入 AX9000 硬件修复文件（解锁 160MHz BDF、5 网口 PHY 硬件灯与顶灯服务、无线 .pcie 迁移与 NSS 兼容脚本）
+# 5. 注入 AX9000 硬件修复文件（解锁 160MHz BDF、5 网口 PHY 硬件灯与顶灯 LuCI 服务、无线 .pcie 迁移与 NSS 兼容脚本）
 mkdir -p ./files
 if [ -d "$GITHUB_WORKSPACE/Files" ]; then
 	cp -rf "$GITHUB_WORKSPACE/Files/." ./files/
-	chmod +x ./files/usr/sbin/* ./files/etc/init.d/* ./files/etc/uci-defaults/* 2>/dev/null || true
 fi
+if [ -d "$GITHUB_WORKSPACE/Packages/luci-app-ax9000-leds" ]; then
+	cp -rf "$GITHUB_WORKSPACE/Packages/luci-app-ax9000-leds/root/." ./files/
+	mkdir -p ./files/www
+	cp -rf "$GITHUB_WORKSPACE/Packages/luci-app-ax9000-leds/htdocs/." ./files/www/
+fi
+chmod +x ./files/usr/sbin/* ./files/etc/init.d/* ./files/etc/uci-defaults/* ./files/usr/libexec/rpcd/* 2>/dev/null || true
 
 # 6. 写入核心编译配置
 cat "$GITHUB_WORKSPACE/Config/AX9000-NSS.txt" >> ./.config

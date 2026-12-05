@@ -1,41 +1,356 @@
 #!/bin/sh
-# Front network LED: blue when pppoe-wan (or wan) is UP, yellow when DOWN
-# Top X-bar RGB LEDs: smooth 7-color RGB cycle (Blue -> Cyan -> Green -> Yellow -> Red -> Purple -> White)
+# SPDX-License-Identifier: MIT
+# Xiaomi AX9000 Unified LED Controller (Top X-Bar RGB + Front Panel + Rear 5x PHY Port LEDs)
+# Dynamically resolves GPIO LED sysfs paths via Device Tree OF_NAME (Linux 5.15 / 6.1 / 6.6 / 6.18+)
+# Preserves 100% QCA8075 / QCA8081 hardware PHY LED offload (offloaded=1) for rear Ethernet ports.
 
-for l in "red:" "green:" "blue:_2" "blue:_1" "yellow:_1"; do
-	[ -f "/sys/class/leds/$l/trigger" ] && echo none > "/sys/class/leds/$l/trigger"
-done
+. /lib/functions.sh
 
-set_rgb() {
-	echo "$1" > "/sys/class/leds/red:/brightness"
-	echo "$2" > "/sys/class/leds/green:/brightness"
-	echo "$3" > "/sys/class/leds/blue:_2/brightness"
+find_led() {
+	local target="$1" fallback="$2" d
+	for d in /sys/class/leds/*; do
+		if grep -qx "OF_NAME=${target}" "$d/uevent" 2>/dev/null; then
+			echo "$d"
+			return 0
+		fi
+	done
+	[ -d "/sys/class/leds/${fallback}" ] && echo "/sys/class/leds/${fallback}"
 }
 
-trap "set_rgb 0 0 0; exit 0" INT TERM
+LED_R=$(find_led "top-red" "red:")
+LED_G=$(find_led "top-green" "green:")
+LED_B=$(find_led "top-blue" "blue:_2")
+LED_NET_B=$(find_led "network-blue" "blue:_1")
+LED_NET_Y=$(find_led "network-yellow" "yellow:_1")
+LED_SYS_B=$(find_led "system-blue" "blue:")
+LED_SYS_Y=$(find_led "system-yellow" "yellow:")
 
-step=0
-while :; do
-	if [ -d /sys/class/net/pppoe-wan ] && [ "$(cat /sys/class/net/pppoe-wan/operstate 2>/dev/null)" != "down" ]; then
-		echo 1 > "/sys/class/leds/blue:_1/brightness"
-		echo 0 > "/sys/class/leds/yellow:_1/brightness"
-	elif [ ! -d /sys/class/net/pppoe-wan ] && [ "$(cat /sys/class/net/wan/operstate 2>/dev/null)" = "up" ]; then
-		echo 1 > "/sys/class/leds/blue:_1/brightness"
-		echo 0 > "/sys/class/leds/yellow:_1/brightness"
-	else
-		echo 0 > "/sys/class/leds/blue:_1/brightness"
-		echo 1 > "/sys/class/leds/yellow:_1/brightness"
+# Rear 5x Ethernet PHY LED sysfs paths
+PORT_LED_WAN="/sys/class/leds/90000.mdio-1:18:green:wan"
+PORT_LED_LAN1="/sys/class/leds/90000.mdio-1:03:green:lan"
+PORT_LED_LAN2="/sys/class/leds/90000.mdio-1:02:green:lan"
+PORT_LED_LAN3="/sys/class/leds/90000.mdio-1:01:green:lan"
+PORT_LED_LAN4="/sys/class/leds/90000.mdio-1:00:green:lan"
+
+for l in "$LED_R" "$LED_G" "$LED_B" "$LED_NET_B" "$LED_NET_Y" "$LED_SYS_B" "$LED_SYS_Y"; do
+	[ -n "$l" ] && [ -f "$l/trigger" ] && echo none > "$l/trigger"
+done
+
+sanitize_rgb() {
+	local r="$1" g="$2" b="$3"
+	[ "$r" = "1" ] || r=0
+	[ "$g" = "1" ] || g=0
+	[ "$b" = "1" ] || b=0
+	echo "$r $g $b"
+}
+
+set_rgb() {
+	[ -n "$LED_R" ] && echo "${1:-0}" > "$LED_R/brightness"
+	[ -n "$LED_G" ] && echo "${2:-0}" > "$LED_G/brightness"
+	[ -n "$LED_B" ] && echo "${3:-0}" > "$LED_B/brightness"
+}
+
+set_rgb_str() {
+	# shellcheck disable=SC2086
+	set -- $(sanitize_rgb $1)
+	set_rgb "$1" "$2" "$3"
+}
+
+set_net_led() {
+	[ -n "$LED_NET_B" ] && echo "${1:-0}" > "$LED_NET_B/brightness"
+	[ -n "$LED_NET_Y" ] && echo "${2:-0}" > "$LED_NET_Y/brightness"
+}
+
+set_sys_led() {
+	[ -n "$LED_SYS_B" ] && echo "${1:-0}" > "$LED_SYS_B/brightness"
+	[ -n "$LED_SYS_Y" ] && echo "${2:-0}" > "$LED_SYS_Y/brightness"
+}
+
+# Configure a single rear PHY LED while preserving QCA8075/QCA8081 hardware offload
+apply_single_port_led() {
+	local led_dir="$1" netdev="$2" mode="$3" is_25g="$4"
+	[ -d "$led_dir" ] || return 0
+
+	# Reset trigger first to clear previous netdev flags cleanly
+	echo none > "$led_dir/trigger" 2>/dev/null || true
+
+	case "$mode" in
+		off)
+			echo 0 > "$led_dir/brightness" 2>/dev/null || true
+			;;
+		on)
+			echo default-on > "$led_dir/trigger" 2>/dev/null || echo 1 > "$led_dir/brightness" 2>/dev/null || true
+			;;
+		link_only|txrx_only|link_txrx|*)
+			echo netdev > "$led_dir/trigger" 2>/dev/null || return 0
+			echo "$netdev" > "$led_dir/device_name" 2>/dev/null || true
+			if [ "$mode" != "txrx_only" ]; then
+				[ -f "$led_dir/link_10" ] && echo 1 > "$led_dir/link_10" 2>/dev/null || true
+				[ -f "$led_dir/link_100" ] && echo 1 > "$led_dir/link_100" 2>/dev/null || true
+				[ -f "$led_dir/link_1000" ] && echo 1 > "$led_dir/link_1000" 2>/dev/null || true
+				if [ "$is_25g" = "1" ] && [ -f "$led_dir/link_2500" ]; then
+					echo 1 > "$led_dir/link_2500" 2>/dev/null || true
+				fi
+			fi
+			if [ "$mode" != "link_only" ]; then
+				[ -f "$led_dir/tx" ] && echo 1 > "$led_dir/tx" 2>/dev/null || true
+				[ -f "$led_dir/rx" ] && echo 1 > "$led_dir/rx" 2>/dev/null || true
+			fi
+			[ -f "$led_dir/interval" ] && echo 50 > "$led_dir/interval" 2>/dev/null || true
+			;;
+	esac
+}
+
+apply_ports_profile() {
+	local force_off="$1"
+	if [ "$force_off" = "1" ]; then
+		apply_single_port_led "$PORT_LED_WAN"  "wan"  "off" "1"
+		apply_single_port_led "$PORT_LED_LAN1" "lan1" "off" "0"
+		apply_single_port_led "$PORT_LED_LAN2" "lan2" "off" "0"
+		apply_single_port_led "$PORT_LED_LAN3" "lan3" "off" "0"
+		apply_single_port_led "$PORT_LED_LAN4" "lan4" "off" "0"
+		return 0
 	fi
 
-	case "$step" in
-		0) set_rgb 0 0 1 ;; # Blue
-		1) set_rgb 0 1 1 ;; # Cyan
-		2) set_rgb 0 1 0 ;; # Green
-		3) set_rgb 1 1 0 ;; # Yellow
-		4) set_rgb 1 0 0 ;; # Red
-		5) set_rgb 1 0 1 ;; # Purple
-		6) set_rgb 1 1 1 ;; # White
-	esac
-	step=$(( (step + 1) % 7 ))
-	sleep 2
+	if [ "$PORTS_MODE" = "custom" ]; then
+		apply_single_port_led "$PORT_LED_WAN"  "wan"  "$PORT_WAN_MODE"  "1"
+		apply_single_port_led "$PORT_LED_LAN1" "lan1" "$PORT_LAN1_MODE" "0"
+		apply_single_port_led "$PORT_LED_LAN2" "lan2" "$PORT_LAN2_MODE" "0"
+		apply_single_port_led "$PORT_LED_LAN3" "lan3" "$PORT_LAN3_MODE" "0"
+		apply_single_port_led "$PORT_LED_LAN4" "lan4" "$PORT_LAN4_MODE" "0"
+	else
+		apply_single_port_led "$PORT_LED_WAN"  "wan"  "$PORTS_MODE" "1"
+		apply_single_port_led "$PORT_LED_LAN1" "lan1" "$PORTS_MODE" "0"
+		apply_single_port_led "$PORT_LED_LAN2" "lan2" "$PORTS_MODE" "0"
+		apply_single_port_led "$PORT_LED_LAN3" "lan3" "$PORTS_MODE" "0"
+		apply_single_port_led "$PORT_LED_LAN4" "lan4" "$PORTS_MODE" "0"
+	fi
+}
+
+# Collect custom cycle sequence items from UCI list 'cycle_seq'
+CYCLE_COUNT=0
+add_cycle_item() {
+	local cleaned
+	# shellcheck disable=SC2086
+	cleaned=$(sanitize_rgb $1)
+	eval "CYCLE_ITEM_${CYCLE_COUNT}=\"\$cleaned\""
+	CYCLE_COUNT=$((CYCLE_COUNT + 1))
+}
+
+config_load "ax9000_leds"
+config_get_bool ENABLED "config" "enabled" "1"
+config_get INTERVAL "config" "interval" "2"
+config_get TOP_MODE "config" "top_mode" "cycle"
+config_get TOP_COLOR "config" "top_color" "0 1 1"
+config_list_foreach "config" "cycle_seq" add_cycle_item
+config_get TEMP_WARN "config" "temp_warn" "60"
+config_get TEMP_HIGH "config" "temp_high" "72"
+config_get TEMP_COLOR_LOW "config" "temp_color_low" "0 1 0"
+config_get TEMP_COLOR_WARN "config" "temp_color_warn" "1 1 0"
+config_get TEMP_COLOR_HIGH "config" "temp_color_high" "1 0 0"
+config_get NET_TOP_UP "config" "net_top_up" "0 0 1"
+config_get NET_TOP_DOWN "config" "net_top_down" "1 0 0"
+config_get NET_MODE "config" "net_mode" "auto"
+config_get WAN_IFACE "config" "wan_iface" "auto"
+config_get PING_HOST "config" "ping_host" ""
+config_get SYS_MODE "config" "sys_mode" "blue"
+config_get PORTS_MODE "config" "ports_mode" "link_txrx"
+config_get PORT_WAN_MODE "config" "port_wan_mode" "link_txrx"
+config_get PORT_LAN1_MODE "config" "port_lan1_mode" "link_txrx"
+config_get PORT_LAN2_MODE "config" "port_lan2_mode" "link_txrx"
+config_get PORT_LAN3_MODE "config" "port_lan3_mode" "link_txrx"
+config_get PORT_LAN4_MODE "config" "port_lan4_mode" "link_txrx"
+config_get_bool NIGHT_ENABLED "config" "night_enabled" "0"
+config_get NIGHT_START "config" "night_start" "23"
+config_get NIGHT_END "config" "night_end" "7"
+config_get_bool NIGHT_PANEL_OFF "config" "night_panel_off" "0"
+config_get_bool NIGHT_PORTS_OFF "config" "night_ports_off" "0"
+
+# Default 7-color rainbow fallback if cycle_seq is empty
+if [ "$CYCLE_COUNT" -eq 0 ]; then
+	for def_c in "0 0 1" "0 1 1" "0 1 0" "1 1 0" "1 0 0" "1 0 1" "1 1 1"; do
+		add_cycle_item "$def_c"
+	done
+fi
+
+case "$INTERVAL" in ''|*[!0-9]*) INTERVAL=2 ;; esac
+[ "$INTERVAL" -lt 1 ] && INTERVAL=1
+[ "$INTERVAL" -gt 60 ] && INTERVAL=60
+
+case "$TEMP_WARN" in ''|*[!0-9]*) TEMP_WARN=60 ;; esac
+case "$TEMP_HIGH" in ''|*[!0-9]*) TEMP_HIGH=72 ;; esac
+case "$NIGHT_START" in ''|*[!0-9]*) NIGHT_START=23 ;; esac
+case "$NIGHT_END" in ''|*[!0-9]*) NIGHT_END=7 ;; esac
+
+# Apply mode "--apply-once" allows init.d when disabled=0 to still honor port & system LED settings
+if [ "${1:-}" = "--apply-static" ] || [ "$ENABLED" -ne 1 ]; then
+	set_rgb 0 0 0
+	[ "$SYS_MODE" = "off" ] && set_sys_led 0 0 || set_sys_led 1 0
+	[ "$NET_MODE" = "off" ] && set_net_led 0 0
+	apply_ports_profile "0"
+	exit 0
+fi
+
+is_night() {
+	[ "$NIGHT_ENABLED" -ne 1 ] && return 1
+	local h
+	h=$(date +%H | sed 's/^0//')
+	[ -z "$h" ] && h=0
+	if [ "$NIGHT_START" -gt "$NIGHT_END" ]; then
+		[ "$h" -ge "$NIGHT_START" ] || [ "$h" -lt "$NIGHT_END" ]
+	elif [ "$NIGHT_START" -lt "$NIGHT_END" ]; then
+		[ "$h" -ge "$NIGHT_START" ] && [ "$h" -lt "$NIGHT_END" ]
+	else
+		return 1
+	fi
+}
+
+check_wan_up() {
+	local iface_up=0
+	if [ "$WAN_IFACE" = "auto" ] || [ -z "$WAN_IFACE" ]; then
+		if [ -d /sys/class/net/pppoe-wan ]; then
+			[ "$(cat /sys/class/net/pppoe-wan/operstate 2>/dev/null)" != "down" ] && iface_up=1
+		elif [ -d /sys/class/net/wan ]; then
+			[ "$(cat /sys/class/net/wan/operstate 2>/dev/null)" = "up" ] && iface_up=1
+		fi
+	else
+		if [ -d "/sys/class/net/${WAN_IFACE}" ]; then
+			local st
+			st=$(cat "/sys/class/net/${WAN_IFACE}/operstate" 2>/dev/null)
+			if [ "$st" = "up" ] || [ "$st" = "unknown" ]; then
+				iface_up=1
+			fi
+		fi
+	fi
+
+	[ "$iface_up" -ne 1 ] && return 1
+
+	if [ -n "$PING_HOST" ]; then
+		ping -c 1 -W 1 "$PING_HOST" >/dev/null 2>&1 || return 1
+	fi
+	return 0
+}
+
+get_max_temp() {
+	local max=0 t f
+	for f in /sys/class/hwmon/hwmon*/temp1_input /sys/class/thermal/thermal_zone*/temp; do
+		[ -r "$f" ] || continue
+		t=$(cat "$f" 2>/dev/null)
+		case "$t" in ''|*[!0-9]*) continue ;; esac
+		[ "$t" -gt 1000 ] && t=$((t / 1000))
+		[ "$t" -gt "$max" ] && max="$t"
+	done
+	echo "$max"
+}
+
+SLEEP_PID=""
+cleanup() {
+	[ -n "$SLEEP_PID" ] && kill "$SLEEP_PID" 2>/dev/null || true
+	set_rgb 0 0 0
+	exit 0
+}
+trap cleanup INT TERM
+
+step=0
+blink_on=1
+ports_state=""
+
+while :; do
+	if check_wan_up; then
+		wan_up=1
+	else
+		wan_up=0
+	fi
+
+	if is_night; then
+		set_rgb 0 0 0
+		if [ "$NIGHT_PANEL_OFF" -eq 1 ]; then
+			set_net_led 0 0
+			set_sys_led 0 0
+		else
+			case "$NET_MODE" in
+				auto)   [ "$wan_up" -eq 1 ] && set_net_led 1 0 || set_net_led 0 1 ;;
+				blue)   set_net_led 1 0 ;;
+				yellow) set_net_led 0 1 ;;
+				off|*)  set_net_led 0 0 ;;
+			esac
+			[ "$SYS_MODE" = "off" ] && set_sys_led 0 0 || set_sys_led 1 0
+		fi
+
+		if [ "$NIGHT_PORTS_OFF" -eq 1 ]; then
+			if [ "$ports_state" != "night_off" ]; then
+				apply_ports_profile "1"
+				ports_state="night_off"
+			fi
+		else
+			if [ "$ports_state" != "normal" ]; then
+				apply_ports_profile "0"
+				ports_state="normal"
+			fi
+		fi
+	else
+		# Restore rear port hardware PHY LEDs once when entering daytime / on startup
+		if [ "$ports_state" != "normal" ]; then
+			apply_ports_profile "0"
+			ports_state="normal"
+		fi
+
+		# Front upper network status LED
+		case "$NET_MODE" in
+			auto)   [ "$wan_up" -eq 1 ] && set_net_led 1 0 || set_net_led 0 1 ;;
+			blue)   set_net_led 1 0 ;;
+			yellow) set_net_led 0 1 ;;
+			off|*)  set_net_led 0 0 ;;
+		esac
+
+		# Front lower system status LED
+		[ "$SYS_MODE" = "off" ] && set_sys_led 0 0 || set_sys_led 1 0
+
+		# Top X-bar RGB LEDs
+		case "$TOP_MODE" in
+			cycle)
+				idx=$((step % CYCLE_COUNT))
+				eval "cur_color=\"\$CYCLE_ITEM_${idx}\""
+				set_rgb_str "$cur_color"
+				step=$(( (step + 1) % CYCLE_COUNT ))
+				;;
+			fixed)
+				set_rgb_str "$TOP_COLOR"
+				;;
+			blink)
+				if [ "$blink_on" -eq 1 ]; then
+					set_rgb_str "$TOP_COLOR"
+					blink_on=0
+				else
+					set_rgb 0 0 0
+					blink_on=1
+				fi
+				;;
+			temp)
+				cur_temp=$(get_max_temp)
+				if [ "$cur_temp" -ge "$TEMP_HIGH" ]; then
+					set_rgb_str "$TEMP_COLOR_HIGH"
+				elif [ "$cur_temp" -ge "$TEMP_WARN" ]; then
+					set_rgb_str "$TEMP_COLOR_WARN"
+				else
+					set_rgb_str "$TEMP_COLOR_LOW"
+				fi
+				;;
+			net)
+				if [ "$wan_up" -eq 1 ]; then
+					set_rgb_str "$NET_TOP_UP"
+				else
+					set_rgb_str "$NET_TOP_DOWN"
+				fi
+				;;
+			off|*)
+				set_rgb 0 0 0
+				;;
+		esac
+	fi
+
+	sleep "$INTERVAL" &
+	SLEEP_PID=$!
+	wait "$SLEEP_PID" 2>/dev/null || true
+	SLEEP_PID=""
 done

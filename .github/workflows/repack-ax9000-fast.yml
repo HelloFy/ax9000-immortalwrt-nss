@@ -108,8 +108,13 @@ jobs:
           mkdir -p ./custom_files/etc/uci-defaults
           if [ -d "$GITHUB_WORKSPACE/Files" ]; then
             cp -rf "$GITHUB_WORKSPACE/Files/." ./custom_files/
-            chmod +x ./custom_files/usr/sbin/* ./custom_files/etc/init.d/* ./custom_files/etc/uci-defaults/* 2>/dev/null || true
           fi
+          if [ -d "$GITHUB_WORKSPACE/Packages/luci-app-ax9000-leds" ]; then
+            cp -rf "$GITHUB_WORKSPACE/Packages/luci-app-ax9000-leds/root/." ./custom_files/
+            mkdir -p ./custom_files/www
+            cp -rf "$GITHUB_WORKSPACE/Packages/luci-app-ax9000-leds/htdocs/." ./custom_files/www/
+          fi
+          chmod +x ./custom_files/usr/sbin/* ./custom_files/etc/init.d/* ./custom_files/etc/uci-defaults/* ./custom_files/usr/libexec/rpcd/* 2>/dev/null || true
 
           if [ "${WRT_IP}" != "192.168.1.1" ] || [ "${WRT_NETMASK}" != "255.255.255.0" ] || [ "${WRT_NAME}" != "ImmortalWrt" ]; then
             cat > ./custom_files/etc/uci-defaults/95-ax9000-lan-defaults <<EOF
@@ -125,7 +130,12 @@ jobs:
             chmod +x ./custom_files/etc/uci-defaults/95-ax9000-lan-defaults
           fi
 
-          PKG_ADD=$(sed -n 's/^CONFIG_PACKAGE_\([^=]*\)=y$/\1/p' "$GITHUB_WORKSPACE/Config/AX9000-NSS.txt" | tr '\n' ' ')
+          PKG_ADD=$(sed -n 's/^CONFIG_PACKAGE_\([^=]*\)=y$/\1/p' "$GITHUB_WORKSPACE/Config/AX9000-NSS.txt" | while IFS= read -r pkg; do
+            if [ "$pkg" = "luci-app-ax9000-leds" ] && ! ls ./packages/luci-app-ax9000-leds* >/dev/null 2>&1; then
+              continue
+            fi
+            echo "$pkg"
+          done | tr '\n' ' ')
           PKG_DEL=$(sed -n 's/^# CONFIG_PACKAGE_\([^ ]*\) is not set$/-\1/p; s/^CONFIG_PACKAGE_\([^=]*\)=n$/-\1/p' "$GITHUB_WORKSPACE/Config/AX9000-NSS.txt" | tr '\n' ' ')
 
           FINAL_PKGS="$PKG_ADD $PKG_DEL ${{ inputs.EXTRA_PACKAGES }}"

@@ -1,0 +1,27 @@
+#!/bin/sh
+# Replace legacy OpenWrt system LED service & config with unified luci-app-ax9000-leds
+
+# 1. Remove legacy 'config led' entries from /etc/config/system to prevent conflicts
+if uci -q get system.@led[0] >/dev/null 2>&1; then
+	while uci -q delete system.@led[0]; do :; done
+	uci commit system
+fi
+
+# 2. Disable built-in /etc/init.d/led service (all 12 LEDs are managed by ax9000-leds)
+if [ -x /etc/init.d/led ]; then
+	/etc/init.d/led disable 2>/dev/null || true
+fi
+
+# 3. Register ucitrack reload hook for luci-app-ax9000-leds
+if [ -f /etc/config/ucitrack ]; then
+	uci -q batch <<-EOF >/dev/null
+		delete ucitrack.@ax9000_leds[-1]
+		add ucitrack ax9000_leds
+		set ucitrack.@ax9000_leds[-1].init='ax9000-leds'
+		commit ucitrack
+	EOF
+fi
+
+rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache 2>/dev/null || true
+/etc/init.d/ax9000-leds enable 2>/dev/null || true
+exit 0

@@ -1,0 +1,19 @@
+{
+	"admin/system/leds": {
+		"depends": {
+			"fs": { "/var/run/ax9000-legacy-leds-disabled": "file" }
+		}
+	},
+	"admin/system/ax9000_leds": {
+		"title": "AX9000 灯光控制",
+		"order": 60,
+		"action": {
+			"type": "view",
+			"path": "ax9000_leds"
+		},
+		"depends": {
+			"acl": [ "luci-app-ax9000-leds" ],
+			"uci": { "ax9000_leds": true }
+		}
+	}
+}

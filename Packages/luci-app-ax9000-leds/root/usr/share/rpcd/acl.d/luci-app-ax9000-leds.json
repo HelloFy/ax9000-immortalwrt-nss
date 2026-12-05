@@ -1,0 +1,14 @@
+{
+	"luci-app-ax9000-leds": {
+		"description": "Grant UCI and read-only hardware telemetry access for luci-app-ax9000-leds",
+		"read": {
+			"ubus": {
+				"luci.ax9000_leds": [ "status" ]
+			},
+			"uci": [ "ax9000_leds" ]
+		},
+		"write": {
+			"uci": [ "ax9000_leds" ]
+		}
+	}
+}

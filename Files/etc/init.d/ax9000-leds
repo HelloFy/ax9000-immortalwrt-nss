@@ -1,16 +1,60 @@
 #!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: MIT
+
 START=97
+STOP=15
 USE_PROCD=1
 
+CONF="ax9000_leds"
+PROG="/usr/sbin/ax9000-leds"
+
+find_led_by_of() {
+	local target="$1" fallback="$2" d
+	for d in /sys/class/leds/*; do
+		if grep -qx "OF_NAME=${target}" "$d/uevent" 2>/dev/null; then
+			echo "$d"
+			return 0
+		fi
+	done
+	[ -d "/sys/class/leds/${fallback}" ] && echo "/sys/class/leds/${fallback}"
+}
+
+turn_off_top() {
+	local r g b
+	r=$(find_led_by_of "top-red" "red:")
+	g=$(find_led_by_of "top-green" "green:")
+	b=$(find_led_by_of "top-blue" "blue:_2")
+	for d in "$r" "$g" "$b"; do
+		[ -n "$d" ] && [ -f "$d/brightness" ] && echo 0 > "$d/brightness"
+	done
+}
+
 start_service() {
-	procd_open_instance
-	procd_set_param command /usr/sbin/ax9000-leds
-	procd_set_param respawn
+	config_load "$CONF"
+
+	local enabled
+	config_get_bool enabled "config" "enabled" "1"
+
+	if [ "$enabled" -ne 1 ]; then
+		"$PROG" --apply-static
+		return 0
+	fi
+
+	procd_open_instance "$CONF"
+	procd_set_param command "$PROG"
+	procd_set_param respawn 3600 5 5
 	procd_close_instance
 }
 
 stop_service() {
-	for l in "red:" "green:" "blue:_2"; do
-		[ -f "/sys/class/leds/$l/brightness" ] && echo 0 > "/sys/class/leds/$l/brightness"
-	done
+	turn_off_top
+}
+
+reload_service() {
+	stop
+	start
+}
+
+service_triggers() {
+	procd_add_reload_trigger "$CONF"
 }

@@ -16,7 +16,7 @@
 | **双核 NSS 硬件加速** | `nss-firmware` + `kmod-qca-nss-dp/drv/ecm/crypto` | 激活 IPQ8072A 两颗 1.7GHz NSS 核心，IPv4/IPv6/NAT/PPPoE/VLAN/网桥/EIP-197 全线速硬加速 |
 | **Wi-Fi 卸载与漫游修复** | `CONFIG_ATH11K_NSS_SUPPORT=y` + `999-ax9000-ath11k-nss-fix-peer-on-band-migration.patch` | 三频无线直通 NSS，修复终端跨频段漫游时 `peer` rhash 误删导致的 5s 卡死与断流 Bug |
 | **CN 区 160MHz 满血频宽** | 解锁版 `QCN9074/hw1.0/board-2.bin` + 默认 `CN` 国家码 | 修复 5.8G 电竞频段（QCN9074）在 CN 国家码下无法开启 160MHz 的问题 |
-| **网口硬件灯 + 顶灯服务** | `96-ax9000-leds-setup` + `ax9000-leds` | 修复后置 4×1G + 1×2.5G 网口硬件 PHY 速率识别与收发闪烁卸载，驱动前置网络状态灯与顶部 X 型 RGB 灯效 |
+| **网口硬件灯 + 顶灯面板** | `luci-app-ax9000-leds` + `96-ax9000-leds-setup` | 修复后置 4×1G + 1×2.5G 网口硬件 PHY 速率识别与收发闪烁卸载，内置原生 LuCI 顶灯/前面板灯光配置界面与温度/风扇只读状态面板 |
 | **风扇温控与板载外设** | `kmod-hwmon-emc2305` + `kmod-usb3` + `xiaomi_ax9000-stock` | 原生驱动顶部 PWM 散热风扇温控、USB 3.0 存储挂载及 232MB SMEM 大分区（含 `initramfs-factory.ubi` 修复） |
 | **升级与软加速防冲突** | `98-ax9000-nss-compat` + 移除 `attendedsysupgrade` | 自动迁移旧版 `.pci`/`soc` 无线路径、强制关闭与 NSS ECM 冲突的软件 `flow_offloading`，防止误刷官方非 NSS 源 |
 | **NSS 硬件流控 (SQM)** | `kmod-qca-nss-drv-qdisc` + `igs` + `sqm-scripts-nss` + `luci-app-sqm` | 支持在 LuCI → SQM QoS 中按需启用 `nss.qos` (`nssfq_codel`) |
