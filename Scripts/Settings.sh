@@ -27,12 +27,17 @@ if [ -f "$WIFI_UC" ]; then
 	sed -i "s/country='.*'/country='CN'/g" "$WIFI_UC" || true
 fi
 
-# 6. 注入预置根目录覆盖文件（含解锁 160MHz BDF、LED 驱动服务、最新 Mihomo 内核及 SmartDNS UI 插件）
+# 6. 注入预置根目录覆盖文件（含解锁 160MHz BDF、AX9000 灯光中心、最新 Mihomo 内核及 SmartDNS UI 插件）
 mkdir -p ./files/etc/openclash/core ./files/usr/lib/smartdns ./files/usr/share/smartdns
 if [ -d "$GITHUB_WORKSPACE/Files" ]; then
 	cp -rf "$GITHUB_WORKSPACE/Files/." ./files/
-	chmod +x ./files/usr/sbin/* ./files/etc/init.d/* ./files/etc/uci-defaults/* 2>/dev/null || true
 fi
+if [ -d "$GITHUB_WORKSPACE/Packages/luci-app-ax9000-leds" ]; then
+	cp -rf "$GITHUB_WORKSPACE/Packages/luci-app-ax9000-leds/root/." ./files/
+	mkdir -p ./files/www
+	cp -rf "$GITHUB_WORKSPACE/Packages/luci-app-ax9000-leds/htdocs/." ./files/www/
+fi
+chmod +x ./files/usr/sbin/* ./files/etc/init.d/* ./files/etc/uci-defaults/* ./files/usr/libexec/rpcd/* 2>/dev/null || true
 
 echo "Pre-downloading OpenClash arm64 Meta (mihomo) core..."
 curl -fSL --connect-timeout 30 --retry 3 \

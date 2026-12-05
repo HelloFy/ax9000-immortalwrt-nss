@@ -29,8 +29,14 @@ REQUIRED_SYMBOLS=(
 	"CONFIG_PACKAGE_kmod-qca-mcs=y"
 	"CONFIG_PACKAGE_sqm-scripts-nss=y"
 	"CONFIG_PACKAGE_kmod-hwmon-emc2305=y"
+	"CONFIG_PACKAGE_luci-app-ax9000-leds=y"
 	"CONFIG_PACKAGE_luci-app-openclash=y"
 )
+
+if [ ! -f "$GITHUB_WORKSPACE/wrt/files/www/luci-static/resources/view/ax9000_leds.js" ]; then
+	echo "❌ MISSING AX9000 LED UI FILE: files/www/luci-static/resources/view/ax9000_leds.js" >&2
+	exit 1
+fi
 
 if [ ! -x "$GITHUB_WORKSPACE/wrt/files/etc/openclash/core/clash_meta" ]; then
 	echo "❌ MISSING PREBUILT FILE: files/etc/openclash/core/clash_meta" >&2

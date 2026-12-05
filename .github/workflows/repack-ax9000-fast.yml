@@ -107,12 +107,17 @@ jobs:
             find "$GITHUB_WORKSPACE/Packages" -type f \( -name "*.apk" -o -name "*.ipk" \) -exec cp -f {} ./packages/ \;
           fi
 
-          # 2. 注入 Files/ 覆盖目录（含 160MHz BDF、5 网口硬件灯与顶灯服务、无线兼容脚本、最新 clash_meta 及 smartdns_ui.so）
+          # 2. 注入 Files/ 覆盖目录（含 160MHz BDF、luci-app-ax9000-leds 全机身灯光中心、无线兼容脚本、最新 clash_meta 及 smartdns_ui.so）
           mkdir -p ./custom_files/etc/uci-defaults ./custom_files/etc/openclash/core ./custom_files/usr/lib/smartdns ./custom_files/usr/share/smartdns
           if [ -d "$GITHUB_WORKSPACE/Files" ]; then
             cp -rf "$GITHUB_WORKSPACE/Files/." ./custom_files/
-            chmod +x ./custom_files/usr/sbin/* ./custom_files/etc/init.d/* ./custom_files/etc/uci-defaults/* 2>/dev/null || true
           fi
+          if [ -d "$GITHUB_WORKSPACE/Packages/luci-app-ax9000-leds" ]; then
+            cp -rf "$GITHUB_WORKSPACE/Packages/luci-app-ax9000-leds/root/." ./custom_files/
+            mkdir -p ./custom_files/www
+            cp -rf "$GITHUB_WORKSPACE/Packages/luci-app-ax9000-leds/htdocs/." ./custom_files/www/
+          fi
+          chmod +x ./custom_files/usr/sbin/* ./custom_files/etc/init.d/* ./custom_files/etc/uci-defaults/* ./custom_files/usr/libexec/rpcd/* 2>/dev/null || true
 
           curl -fSL --connect-timeout 30 --retry 3 \
             "https://raw.githubusercontent.com/vernesong/OpenClash/core/master/meta/clash-linux-arm64.tar.gz" -o /tmp/clash_meta.tar.gz
@@ -140,7 +145,12 @@ jobs:
           chmod +x ./custom_files/etc/uci-defaults/95-ax9000-lan-defaults
 
           # 3. 从 Config/AX9000-NSS.txt 自动解析所有真实软件包名（排除编译期子选项如 dnsmasq_full_nftset）
-          PKG_ADD=$(sed -n 's/^CONFIG_PACKAGE_\([^=]*\)=y$/\1/p' "$GITHUB_WORKSPACE/Config/AX9000-NSS.txt" | grep -v '^dnsmasq_full_' | tr '\n' ' ')
+          PKG_ADD=$(sed -n 's/^CONFIG_PACKAGE_\([^=]*\)=y$/\1/p' "$GITHUB_WORKSPACE/Config/AX9000-NSS.txt" | grep -v '^dnsmasq_full_' | while IFS= read -r pkg; do
+            if [ "$pkg" = "luci-app-ax9000-leds" ] && ! ls ./packages/luci-app-ax9000-leds* >/dev/null 2>&1; then
+              continue
+            fi
+            echo "$pkg"
+          done | tr '\n' ' ')
           PKG_DEL=$(sed -n 's/^# CONFIG_PACKAGE_\([^ ]*\) is not set$/-\1/p; s/^CONFIG_PACKAGE_\([^=]*\)=n$/-\1/p' "$GITHUB_WORKSPACE/Config/AX9000-NSS.txt" | tr '\n' ' ')
 
           FINAL_PKGS="$PKG_ADD $PKG_DEL ${{ inputs.EXTRA_PACKAGES }}"

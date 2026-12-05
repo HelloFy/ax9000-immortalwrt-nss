@@ -114,7 +114,7 @@ jobs:
 
       - name: Normalize Local Scripts
         run: |
-          find ./Config ./Scripts ./.github/scripts -type f -exec dos2unix {} \;
+          find ./Config ./Scripts ./Packages ./.github/scripts -type f -exec dos2unix {} \;
           chmod +x ./Scripts/*.sh ./.github/scripts/*.sh
 
       - name: Restore Toolchain & CCache

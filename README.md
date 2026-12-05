@@ -15,7 +15,7 @@
 | **NSS 硬件流控 (SQM)** | `kmod-qca-nss-drv-qdisc` + `igs` + `sqm-scripts-nss` | 支持在 LuCI → SQM QoS 中启用 `nss.qos` (`nssfq_codel`)，千兆以上带宽抗 Bufferbloat 不降速 |
 | **硬件加密引擎** | `nss-eip-firmware` + `kmod-qca-nss-crypto` | 激活高通 EIP-197 硬件加密卸载引擎 |
 | **组播与隧道协议** | `kmod-qca-mcs` / `gre` / `vxlanmgr` / `l2tpv2` / `map-t` / `tun6rd` | IPTV 组播侦听加速及各类 IPv4/IPv6 隧道硬件卸载 |
-| **AX9000 专属硬件** | `kmod-hwmon-emc2305` + `qcn9074-ddwrt` + `ipq-wifi-xiaomi_ax9000` | 原生驱动 AX9000 顶部散热风扇 PWM 温控，完整驱动四张无线网卡 |
+| **AX9000 专属硬件** | `luci-app-ax9000-leds` + `kmod-hwmon-emc2305` + `qcn9074-ddwrt` | 内置全机身灯光控制中心（自定义色序/混色 + 5 网口 PHY 硬闪 + 温度/风扇只读看板），完整驱动四张无线网卡与风扇温控 |
 | **内置常用插件** | `OpenClash` (已内置 arm64 Mihomo 内核)、`SmartDNS`、`ddns-go`、`acme`、`Argon`、`SQM`、`UPnP`、`udpxy`、`WOL`、`Dawn` 等 | 对齐现有路由器插件习惯，刷完开箱即用 |
 
 ---
