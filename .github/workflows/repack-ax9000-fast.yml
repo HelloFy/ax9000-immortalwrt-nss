@@ -145,14 +145,22 @@ jobs:
           EOF
           chmod +x ./custom_files/etc/uci-defaults/95-ax9000-lan-defaults
 
-          # 3. 从 Config/AX9000-NSS.txt 自动解析所有真实软件包名（排除编译期子选项如 dnsmasq_full_nftset）
-          PKG_ADD=$(sed -n 's/^CONFIG_PACKAGE_\([^=]*\)=y$/\1/p' "$GITHUB_WORKSPACE/Config/AX9000-NSS.txt" | grep -v '^dnsmasq_full_' | while IFS= read -r pkg; do
-            if [ "$pkg" = "luci-app-ax9000-leds" ] && ! ls ./packages/luci-app-ax9000-leds* >/dev/null 2>&1; then
+          # 3. 合并 ImageBuilder 已解析的 .config（含全部 luci-i18n-*-zh-cn 中文包）与仓库 Config/AX9000-NSS.txt，并自动过滤非真实 .apk 的编译宏/废弃包名
+          PKG_DEL=$(sed -n 's/^# CONFIG_PACKAGE_\([^ ]*\) is not set$/-\1/p; s/^CONFIG_PACKAGE_\([^=]*\)=n$/-\1/p' "$GITHUB_WORKSPACE/Config/AX9000-NSS.txt" | tr '\n' ' ')
+          PKG_ADD=$({
+            sed -n 's/^CONFIG_PACKAGE_\([^=]*\)=y$/\1/p' .config
+            sed -n 's/^CONFIG_PACKAGE_\([^=]*\)=y$/\1/p' "$GITHUB_WORKSPACE/Config/AX9000-NSS.txt"
+          } | sort -u | while IFS= read -r pkg; do
+            case "$pkg" in
+              kernel|libc|base-files|dnsmasq_full_*|qca-ssdk-shell|kmod-nft-fullcone|STRESS_NG_*) continue ;;
+            esac
+            if [ -z "${{ inputs.EXTRA_PACKAGES }}" ]; then
+              find ./packages -maxdepth 3 -name "${pkg}-[0-9]*.apk" -print -quit | grep -q . || continue
+            elif [ "$pkg" = "luci-app-ax9000-leds" ] && ! find ./packages -maxdepth 3 -name "luci-app-ax9000-leds-[0-9]*.apk" -print -quit | grep -q .; then
               continue
             fi
             echo "$pkg"
           done | tr '\n' ' ')
-          PKG_DEL=$(sed -n 's/^# CONFIG_PACKAGE_\([^ ]*\) is not set$/-\1/p; s/^CONFIG_PACKAGE_\([^=]*\)=n$/-\1/p' "$GITHUB_WORKSPACE/Config/AX9000-NSS.txt" | tr '\n' ' ')
 
           FINAL_PKGS="$PKG_ADD $PKG_DEL ${{ inputs.EXTRA_PACKAGES }}"
           echo "FINAL_PKGS=$FINAL_PKGS" >> "$GITHUB_ENV"
